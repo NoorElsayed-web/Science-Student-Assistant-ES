@@ -6,7 +6,11 @@ for _attr in ("Mapping", "MutableMapping", "Sequence", "Iterable"):
     if not hasattr(collections, _attr):
         setattr(collections, _attr, getattr(collections.abc, _attr))
 
-from experta import Fact, KnowledgeEngine, MATCH, Rule, W
+try:
+    from experta import Fact, KnowledgeEngine, Rule, W
+    HAS_EXPERTA = True
+except ImportError:
+    HAS_EXPERTA = False
 
 
 # ====================================================================
@@ -524,116 +528,139 @@ def find_reason(lesson, gap, level, user_answer):
 
 
 # ====================================================================
-#  EXPERTA INFERENCE ENGINE
+#  EXPERTA INFERENCE ENGINE (WITH CLOUD-SAFE RULE FALLBACK)
 # ====================================================================
-class StudentDiagnosisEngine(KnowledgeEngine):
-    """Non-blocking experta KnowledgeEngine for diagnosing learning gaps and feedback."""
+OUTCOME_FEEDBACK = {
+    "mastered": (
+        "Mastered",
+        "Excellent! You solved the HARD question too. You've mastered this skill.",
+    ),
+    "good": (
+        "Good Progress",
+        "Good job! You got the medium one but missed the hard one. Review the solved example and try again.",
+    ),
+    "practice": (
+        "Keep Practicing",
+        "You needed the easier question. Re-read the explanation and the example, then practice more.",
+    ),
+    "review": (
+        "Needs Review",
+        "This skill needs more work. Read the explanation again from the start, or ask your teacher, then try again.",
+    ),
+}
 
-    def __init__(self):
-        super().__init__()
-        self.diagnosed_gap = None
-        self.feedback_message = None
 
-    # Newton's Second Law
-    @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
-    def newton_0(self):
-        self.diagnosed_gap = ("newton", "q1")
+def _fallback_diagnose_gap(lesson: str, q1: str, q2: str, q3: str) -> tuple[str, str]:
+    """Pure-Python equivalent of the diagnostic rules when experta is unavailable."""
+    if q1 == "no":
+        return (lesson, "q1")
+    if q2 == "no":
+        return (lesson, "q2")
+    if q3 == "no":
+        return (lesson, "q3")
+    return (lesson, "ready")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
-    def newton_1(self):
-        self.diagnosed_gap = ("newton", "q2")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
-    def newton_2(self):
-        self.diagnosed_gap = ("newton", "q3")
+if HAS_EXPERTA:
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
-    def newton_3(self):
-        self.diagnosed_gap = ("newton", "ready")
+    class StudentDiagnosisEngine(KnowledgeEngine):
+        """Non-blocking experta KnowledgeEngine for diagnosing learning gaps and feedback."""
 
-    # Ohm's Law
-    @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
-    def ohm_0(self):
-        self.diagnosed_gap = ("ohm", "q1")
+        def __init__(self):
+            super().__init__()
+            self.diagnosed_gap = None
+            self.feedback_message = None
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
-    def ohm_1(self):
-        self.diagnosed_gap = ("ohm", "q2")
+        # Newton's Second Law
+        @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
+        def newton_0(self):
+            self.diagnosed_gap = ("newton", "q1")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
-    def ohm_2(self):
-        self.diagnosed_gap = ("ohm", "q3")
+        @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
+        def newton_1(self):
+            self.diagnosed_gap = ("newton", "q2")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
-    def ohm_3(self):
-        self.diagnosed_gap = ("ohm", "ready")
+        @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
+        def newton_2(self):
+            self.diagnosed_gap = ("newton", "q3")
 
-    # Chemical Equations
-    @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
-    def chem_eq_0(self):
-        self.diagnosed_gap = ("chem_eq", "q1")
+        @Rule(Fact(action="diagnose"), Fact(lesson="newton"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
+        def newton_3(self):
+            self.diagnosed_gap = ("newton", "ready")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
-    def chem_eq_1(self):
-        self.diagnosed_gap = ("chem_eq", "q2")
+        # Ohm's Law
+        @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
+        def ohm_0(self):
+            self.diagnosed_gap = ("ohm", "q1")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
-    def chem_eq_2(self):
-        self.diagnosed_gap = ("chem_eq", "q3")
+        @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
+        def ohm_1(self):
+            self.diagnosed_gap = ("ohm", "q2")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
-    def chem_eq_3(self):
-        self.diagnosed_gap = ("chem_eq", "ready")
+        @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
+        def ohm_2(self):
+            self.diagnosed_gap = ("ohm", "q3")
 
-    # Mole Concept
-    @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
-    def mole_0(self):
-        self.diagnosed_gap = ("mole", "q1")
+        @Rule(Fact(action="diagnose"), Fact(lesson="ohm"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
+        def ohm_3(self):
+            self.diagnosed_gap = ("ohm", "ready")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
-    def mole_1(self):
-        self.diagnosed_gap = ("mole", "q2")
+        # Chemical Equations
+        @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
+        def chem_eq_0(self):
+            self.diagnosed_gap = ("chem_eq", "q1")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
-    def mole_2(self):
-        self.diagnosed_gap = ("mole", "q3")
+        @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
+        def chem_eq_1(self):
+            self.diagnosed_gap = ("chem_eq", "q2")
 
-    @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
-    def mole_3(self):
-        self.diagnosed_gap = ("mole", "ready")
+        @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
+        def chem_eq_2(self):
+            self.diagnosed_gap = ("chem_eq", "q3")
 
-    # Feedback rules
-    @Rule(Fact(action="feedback"), Fact(result="mastered"))
-    def result_0(self):
-        self.feedback_message = (
-            "Mastered",
-            "Excellent! You solved the HARD question too. You've mastered this skill.",
-        )
+        @Rule(Fact(action="diagnose"), Fact(lesson="chem_eq"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
+        def chem_eq_3(self):
+            self.diagnosed_gap = ("chem_eq", "ready")
 
-    @Rule(Fact(action="feedback"), Fact(result="good"))
-    def result_1(self):
-        self.feedback_message = (
-            "Good Progress",
-            "Good job! You got the medium one but missed the hard one. Review the solved example and try again.",
-        )
+        # Mole Concept
+        @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="no"), Fact(q2=W()), Fact(q3=W()))
+        def mole_0(self):
+            self.diagnosed_gap = ("mole", "q1")
 
-    @Rule(Fact(action="feedback"), Fact(result="practice"))
-    def result_2(self):
-        self.feedback_message = (
-            "Keep Practicing",
-            "You needed the easier question. Re-read the explanation and the example, then practice more.",
-        )
+        @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="no"), Fact(q3=W()))
+        def mole_1(self):
+            self.diagnosed_gap = ("mole", "q2")
 
-    @Rule(Fact(action="feedback"), Fact(result="review"))
-    def result_3(self):
-        self.feedback_message = (
-            "Needs Review",
-            "This skill needs more work. Read the explanation again from the start, or ask your teacher, then try again.",
-        )
+        @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="no"))
+        def mole_2(self):
+            self.diagnosed_gap = ("mole", "q3")
+
+        @Rule(Fact(action="diagnose"), Fact(lesson="mole"), Fact(q1="yes"), Fact(q2="yes"), Fact(q3="yes"))
+        def mole_3(self):
+            self.diagnosed_gap = ("mole", "ready")
+
+        # Feedback rules
+        @Rule(Fact(action="feedback"), Fact(result="mastered"))
+        def result_0(self):
+            self.feedback_message = OUTCOME_FEEDBACK["mastered"]
+
+        @Rule(Fact(action="feedback"), Fact(result="good"))
+        def result_1(self):
+            self.feedback_message = OUTCOME_FEEDBACK["good"]
+
+        @Rule(Fact(action="feedback"), Fact(result="practice"))
+        def result_2(self):
+            self.feedback_message = OUTCOME_FEEDBACK["practice"]
+
+        @Rule(Fact(action="feedback"), Fact(result="review"))
+        def result_3(self):
+            self.feedback_message = OUTCOME_FEEDBACK["review"]
 
 
 def diagnose_gap(lesson: str, q1: str, q2: str, q3: str) -> tuple[str, str]:
-    """Run experta inference to determine the learning gap for a lesson."""
+    """Run experta inference (or pure-Python fallback) to determine the learning gap."""
+    if not HAS_EXPERTA:
+        return _fallback_diagnose_gap(lesson, q1, q2, q3)
     engine = StudentDiagnosisEngine()
     engine.reset()
     engine.declare(Fact(action="diagnose"), Fact(lesson=lesson), Fact(q1=q1), Fact(q2=q2), Fact(q3=q3))
@@ -642,7 +669,9 @@ def diagnose_gap(lesson: str, q1: str, q2: str, q3: str) -> tuple[str, str]:
 
 
 def get_outcome_feedback(outcome: str) -> tuple[str, str]:
-    """Run experta inference to retrieve final feedback for an outcome."""
+    """Run experta inference (or pure-Python fallback) to retrieve final feedback."""
+    if not HAS_EXPERTA:
+        return OUTCOME_FEEDBACK[outcome]
     engine = StudentDiagnosisEngine()
     engine.reset()
     engine.declare(Fact(action="feedback"), Fact(result=outcome))

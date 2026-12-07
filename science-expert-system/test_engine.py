@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+import expert_engine
 from expert_engine import (
     KB,
     LESSONS,
@@ -20,6 +22,17 @@ class ExpertEngineTests(unittest.TestCase):
             self.assertEqual(diagnose_gap(lesson, "yes", "no", "no"), (lesson, "q2"))
             self.assertEqual(diagnose_gap(lesson, "yes", "yes", "no"), (lesson, "q3"))
             self.assertEqual(diagnose_gap(lesson, "yes", "yes", "yes"), (lesson, "ready"))
+
+    def test_fallback_matches_experta_rules(self):
+        with patch.object(expert_engine, "HAS_EXPERTA", False):
+            for _, (lesson, _) in LESSONS.items():
+                self.assertEqual(diagnose_gap(lesson, "no", "yes", "yes"), (lesson, "q1"))
+                self.assertEqual(diagnose_gap(lesson, "yes", "no", "yes"), (lesson, "q2"))
+                self.assertEqual(diagnose_gap(lesson, "yes", "yes", "no"), (lesson, "q3"))
+                self.assertEqual(diagnose_gap(lesson, "yes", "yes", "yes"), (lesson, "ready"))
+            for outcome in ("mastered", "good", "practice", "review"):
+                badge, msg = get_outcome_feedback(outcome)
+                self.assertTrue(badge and msg)
 
     def test_numeric_and_text_answers(self):
         self.assertTrue(check_answer("12.0", ["12"]))
